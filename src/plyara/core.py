@@ -23,6 +23,7 @@ import enum
 import logging
 import re
 import string
+from typing import Any
 
 import ply.lex as lex
 import ply.yacc as yacc
@@ -136,7 +137,12 @@ class Parser:
 
     FUNCTION_KEYWORDS = {'uint8', 'uint16', 'uint32', 'uint8be', 'uint16be', 'uint32be'}
 
-    def __init__(self, store_raw_sections=True, meta_as_kv=False, import_effects=False, testmode=False):
+    def __init__(self,
+        store_raw_sections: bool = True,
+        meta_as_kv: bool = False,
+        import_effects: bool = False,
+        testmode: bool = False
+    ) -> None:
         """Initialize the parser object.
 
         Args:
@@ -330,7 +336,7 @@ class Parser:
 
         return list(used_imports)
 
-    def parse_string(self, input_string):
+    def parse_string(self, input_string: str) -> list[dict[Any, Any]]:
         """Take a string input expected to consist of YARA rules, and return list of dictionaries representing them.
 
         Args:
