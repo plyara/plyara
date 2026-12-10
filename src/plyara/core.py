@@ -32,6 +32,29 @@ from plyara.exceptions import ParseTypeError, ParseValueError
 # Initialize the logger
 logger = logging.getLogger(__name__)
 
+# YARA stores integers as signed 64-bit values
+INT64_MAX = 2 ** 63 - 1
+
+
+def _check_int64_overflow(t, digits, base):
+    """Raise an error if an integer literal does not fit in a signed 64-bit integer.
+
+    Like YARA, this checks the value and not the number of digits, so leading zeros are allowed.
+
+    Args:
+        t: Token input from lexer.
+        digits: Digits of the literal, without any prefix.
+        base: Base of the literal.
+
+    Raises:
+        ParseValueError
+    """
+    digits = digits.lstrip('0')
+    # Check the length first: int() refuses to convert strings longer than 4300 digits
+    if len(digits) > len(str(INT64_MAX)) or int(digits or '0', base) > INT64_MAX:
+        raise ParseValueError(f'Integer overflow: {t.value}, at line: {t.lexer.lineno}',
+                              t.lexer.lineno, t.lexer.lexpos)
+
 
 class ElementTypes(enum.Enum):
     """An enumeration of the element types emitted by the parser to the interpreter."""
@@ -525,8 +548,9 @@ class Plyara(Parser):
 
     @staticmethod
     def t_HEXNUM(t):
-        r'0x[A-Fa-f0-9]{1,15}'  # noqa: D300, D400, D415
+        r'0x[A-Fa-f0-9]+'  # noqa: D300, D400, D415
         t.value = t.value
+        _check_int64_overflow(t, t.value[2:], 16)
 
         return t
 
@@ -787,8 +811,10 @@ class Plyara(Parser):
 
     @staticmethod
     def t_NUM(t):
-        r'\d{1,18}(\.\d+)?'  # noqa: D300, D400, D415
+        r'\d+(\.\d+)?'  # noqa: D300, D400, D415
         t.value = t.value
+        if '.' not in t.value:  # YARA reads numbers with a fractional part as doubles, which do not overflow
+            _check_int64_overflow(t, t.value, 10)
 
         return t
 

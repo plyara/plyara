@@ -18,7 +18,7 @@ import json
 import unittest
 
 import plyara.core
-from plyara.exceptions import ParseTypeError
+from plyara.exceptions import ParseTypeError, ParseValueError
 from plyara.utils import rebuild_yara_rule
 
 
@@ -263,6 +263,43 @@ class TestGithubIssues(unittest.TestCase):
 
         # Check if the rule has the correct stop line
         self.assertIs(result['stop_line'], 17)
+
+    # Reference: https://github.com/plyara/plyara/issues/174
+    def test_issue_174(self):
+        """Check that integers longer than 18 digits are parsed if they fit in a signed 64-bit integer."""
+        input_string = self.data.joinpath('issue174.yar').read_text()
+
+        parsed_rules = self.parser.parse_string(input_string)
+
+        self.assertEqual(len(parsed_rules), 2)
+        for rule in parsed_rules:
+            rulename = rule.get('rule_name')
+            with self.subTest(rulenum=rulename):
+                if rulename == 'test1':
+                    md5 = [entry['md5'] for entry in rule['metadata'] if 'md5' in entry]
+                    self.assertListEqual(md5, [0])
+                elif rulename == 'test2':
+                    metadata = [{'max': 9223372036854775807}, {'min': -9223372036854775807}]
+                    self.assertListEqual(rule['metadata'], metadata)
+                    condition_terms = ['filesize', '<', '1000000000000000000', 'and',
+                                       'uint32', '(', '0', ')', '!=', '0x7FFFFFFFFFFFFFFF']
+                    self.assertListEqual(rule['condition_terms'], condition_terms)
+
+    # Reference: https://github.com/plyara/plyara/issues/174
+    def test_issue_174_overflow(self):
+        """Check that integers too large for a signed 64-bit integer raise an error, as they do in YARA."""
+        input_strings = {
+            'meta': 'rule test { meta: n = 9223372036854775808 condition: true }',
+            'negative meta': 'rule test { meta: n = -9223372036854775808 condition: true }',
+            'condition': 'rule test { condition: filesize == 9223372036854775808 }',
+            'hex condition': 'rule test { condition: uint32(0) == 0x8000000000000000 }',
+        }
+
+        for name, input_string in input_strings.items():
+            with self.subTest(name=name):
+                parser = plyara.core.Plyara()
+                with self.assertRaisesRegex(ParseValueError, 'Integer overflow'):
+                    parser.parse_string(input_string)
 
 
 if __name__ == '__main__':
